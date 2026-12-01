@@ -13,6 +13,11 @@ import sys
 def patch(path, old, new):
     with open(path) as f:
         s = f.read()
+    # fdroid/build.sh builds clang and Rust in one tree, and both run this
+    # script: a patch already applied is left as it is.
+    if new in s:
+        print(f'already patched {path}: {old.splitlines()[0]!r}')
+        return
     if s.count(old) != 1:
         sys.exit(f'{path}: expected exactly one occurrence of {old!r}')
     with open(path, 'w') as f:

@@ -84,13 +84,17 @@ def main():
     # instead of the copies on Google's storage.
     if os.environ.get('OWN_TOOLS_URL'):
         old = "DownloadAndUnpack(CDS_URL + '/tools/' + zip_name, dirs.unzip_dir)"
+        new = "DownloadAndUnpack(os.environ['OWN_TOOLS_URL'] + '/' + zip_name, dirs.unzip_dir)"
         with open(build_py) as f:
             text = f.read()
-        if text.count(old) != 2:
+        if text.count(new) == 2 and old not in text:
+            print(f'already patched {build_py}: libxml2 and zstd from OWN_TOOLS_URL')
+        elif text.count(old) != 2:
             sys.exit(f'{build_py}: expected the libxml2 and zstd downloads')
-        with open(build_py, 'w') as f:
-            f.write(text.replace(old, "DownloadAndUnpack(os.environ['OWN_TOOLS_URL'] + '/' + zip_name, dirs.unzip_dir)"))
-        print(f'patched {build_py}: libxml2 and zstd from OWN_TOOLS_URL')
+        else:
+            with open(build_py, 'w') as f:
+                f.write(text.replace(old, new))
+            print(f'patched {build_py}: libxml2 and zstd from OWN_TOOLS_URL')
 
     if '--rust' in sys.argv[2:]:
         patch(

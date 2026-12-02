@@ -13,9 +13,11 @@ name: fdroid build in F-Droid's buildserver image
 # want of the APK; the job checks the log for the ninja -n line instead.
 # The compile itself is tested by fdroid-build.yml (relayed).
 #
-# To fit in 6 hours, toolchain parts other than fresh_toolchain come from an
-# earlier run (TOOLCHAIN_PKG / TOOLS_PKG, passed through fdroid's environment
-# like on any build server variable). Started by workflow_dispatch, or by a
+# To fit in 6 hours, the toolchain parts (except those in fresh_toolchain)
+# and the tools come from earlier runs (TOOLCHAIN_PKG / TOOLS_PKG, passed
+# through fdroid's environment). Building clang and Rust here as well took
+# over 6 hours on a slow runner (run 46847810445); fdroid-build.yml with
+# fresh_toolchain=clang,rust tests that part (46641854424). Started by workflow_dispatch, or by a
 # push that changes .github/fdroid-buildserver (any text).
 
 on:
@@ -39,7 +41,7 @@ on:
       fresh_toolchain:
         description: "Comma-separated toolchain parts build.sh builds itself (clang, rust, tools)"
         required: false
-        default: "clang,rust"
+        default: ""
         type: string
   push:
     branches: [test/nifty-hypatia-c9t1lq]
@@ -76,7 +78,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TC_FROM: ${{ inputs.toolchain_from || 'AcideFluorhydrique/chromium-fdroid/46572313062' }}
           TOOLS_FROM: ${{ github.event_name == 'push' && 'AcideFluorhydrique/chromium-fdroid/44573113946' || inputs.tools_from }}
-          FRESH: ${{ github.event_name == 'push' && 'clang,rust' || inputs.fresh_toolchain }}
+          FRESH: ${{ github.event_name != 'push' && inputs.fresh_toolchain || '' }}
         run: |
           mkdir -p tc tools
           for s in $TC_FROM; do

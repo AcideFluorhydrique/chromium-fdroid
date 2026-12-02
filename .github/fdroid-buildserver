@@ -1,1 +1,1 @@
-first run: the recipe through fdroid build --on-server in the buildserver image
+second run: fdroiddata's git fsck skip lists

@@ -102,6 +102,12 @@ jobs:
           sed -E "s/^(    commit:) .*/\1 $COMMIT/" repo/fdroid/metadata/org.chromium.chrome.fdroid.yml \
             > fdroiddata/metadata/org.chromium.chrome.fdroid.yml
           cp repo/fdroid/srclibs/depot_tools.yml fdroiddata/srclibs/
+          # The production gitconfig reads fdroiddata's git fsck skip lists.
+          mkdir -p fdroiddata/config
+          for f in fetch.fsck fsck receive.fsck transfer.fsck; do
+            curl -fsS --retry 3 -o "fdroiddata/config/$f.skipList" \
+              "https://gitlab.com/fdroid/fdroiddata/-/raw/master/config/$f.skipList"
+          done
           grep -n 'versionCode:\|commit:' fdroiddata/metadata/org.chromium.chrome.fdroid.yml
           appid=org.chromium.chrome.fdroid
           vc=$(sed -n 's/^    versionCode: //p' fdroiddata/metadata/$appid.yml | tail -1)

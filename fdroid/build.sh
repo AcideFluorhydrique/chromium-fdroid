@@ -18,7 +18,8 @@
 #   DEPOT_TOOLS   depot_tools checkout (fdroidserver's $$depot_tools$$ srclib);
 #                 cloned when unset
 #   PACKAGE_NAME  application id (default org.chromium.chrome.fdroid)
-#   JOBS          parallel jobs (default: nproc)
+#   JOBS          parallel jobs (default: nproc, but at most one per 2 GB of
+#                 RAM: a C++ job can take over 1 GB, and build VMs have no swap)
 #   JAVA_HOME     JDK (default: the one javac on PATH belongs to)
 # For testing the script on GitHub Actions (6-hour jobs) only:
 #   TOOLCHAIN_PKG directory with toolchain artifacts (*.tar.zst) of earlier
@@ -40,7 +41,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 export NO_APT=1 VERSION=$version DEPOT_TOOLS_UPDATE=0
 PACKAGE_NAME=${PACKAGE_NAME:-org.chromium.chrome.fdroid}
-JOBS=${JOBS:-$(nproc)}
+if [ -z "${JOBS:-}" ]; then
+  JOBS=$(nproc)
+  mem_jobs=$(awk '/^MemTotal:/ { print int($2 / 2097152) }' /proc/meminfo)
+  [ "$mem_jobs" -ge 1 ] || mem_jobs=1
+  [ "$JOBS" -le "$mem_jobs" ] || JOBS=$mem_jobs
+fi
+echo "== $JOBS parallel jobs ($(nproc) CPUs, $(awk '/^MemTotal:/ { print int($2 / 1048576) }' /proc/meminfo) GB RAM)"
 # The toolchain and tools scripts expect this repository at ci/.
 [ -e ci ] || ln -s . ci
 

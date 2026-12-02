@@ -34,6 +34,41 @@ git config --global --add safe.directory '*'
 clang --version | head -1
 gcc --version | head -1
 
+# libxml2 and zstd sources from upstream for clang's build.py (set as
+# OWN_TOOLS_URL, which patch_toolchain_scripts.py makes build.py use). The
+# Rust part runs build.py too (for Rust's LLVM): in fdroid/build.sh it does
+# so in the tree the clang part patched, so both parts set it.
+upstream_tools() {
+  [ -n "${OWN_TOOLS_URL:-}" ] && return
+  up=$ws/upstream-src
+  mkdir -p "$up"
+  xml=$(grep -oP "^LIBXML2_VERSION = '\K[^']+" src/tools/clang/scripts/build.py)
+  zst=$(grep -oP "^ZSTD_VERSION = '\K[^']+" src/tools/clang/scripts/build.py)
+  # libxml2 at its tag: GNOME's GitLab archive, or the same tag from GNOME's
+  # GitHub mirror when gitlab.gnome.org's bot protection refuses (HTTP 618),
+  # packed with the top directory build.py expects ($xml).
+  if [ -s "$up/$xml.tar.gz" ]; then
+    echo "$xml.tar.gz: downloaded already"
+  elif ! curl -fsSL --retry 3 "https://gitlab.gnome.org/GNOME/libxml2/-/archive/${xml#libxml2-}/$xml.tar.gz" \
+      -o "$up/$xml.tar.gz"; then
+    echo "gitlab.gnome.org refused; libxml2 ${xml#libxml2-} from github.com/GNOME/libxml2"
+    rm -rf "$up/xml-tmp" && mkdir -p "$up/xml-tmp"
+    curl -fsSL --retry 5 "https://github.com/GNOME/libxml2/archive/refs/tags/${xml#libxml2-}.tar.gz" |
+      tar -xzf - -C "$up/xml-tmp"
+    mv "$up/xml-tmp"/* "$up/xml-tmp/$xml"
+    tar -czf "$up/$xml.tar.gz" -C "$up/xml-tmp" "$xml"
+    rm -rf "$up/xml-tmp"
+  fi
+  [ -s "$up/$zst.tar.gz" ] ||
+    curl -fsSL --retry 3 "https://github.com/facebook/zstd/releases/download/v${zst#zstd-}/$zst.tar.gz" -o "$up/$zst.tar.gz"
+  for f in "$xml.tar.gz" "$zst.tar.gz"; do
+    g=$(curl -fsSL "https://commondatastorage.googleapis.com/chromium-browser-clang/tools/$f" | sha256sum | cut -c1-64)
+    u=$(sha256sum "$up/$f" | cut -c1-64)
+    echo "$f upstream $u, Google's copy $g: $([ "$u" = "$g" ] && echo identical || echo "different (libxml2: repacked, compare the files)")"
+  done
+  export OWN_TOOLS_URL=file://$up
+}
+
 case "$part" in
 clang|clang-hostsys)
   if [ "$part" = clang-hostsys ]; then
@@ -41,18 +76,7 @@ clang|clang-hostsys)
     # Chromium's prebuilt amd64 sysroot, with libxml2 and zstd from upstream.
     export OWN_HOST_SYSROOT=/
     apt_install libzstd-dev libxml2-dev
-    up=$ws/upstream-src
-    mkdir -p "$up"
-    xml=$(grep -oP "^LIBXML2_VERSION = '\K[^']+" src/tools/clang/scripts/build.py)
-    zst=$(grep -oP "^ZSTD_VERSION = '\K[^']+" src/tools/clang/scripts/build.py)
-    curl -fsSL "https://gitlab.gnome.org/GNOME/libxml2/-/archive/${xml#libxml2-}/$xml.tar.gz" -o "$up/$xml.tar.gz"
-    curl -fsSL "https://github.com/facebook/zstd/releases/download/v${zst#zstd-}/$zst.tar.gz" -o "$up/$zst.tar.gz"
-    for f in "$xml.tar.gz" "$zst.tar.gz"; do
-      g=$(curl -fsSL "https://commondatastorage.googleapis.com/chromium-browser-clang/tools/$f" | sha256sum | cut -c1-64)
-      u=$(sha256sum "$up/$f" | cut -c1-64)
-      echo "$f upstream $u, Google's copy $g: $([ "$u" = "$g" ] && echo identical || echo DIFFERENT)"
-    done
-    export OWN_TOOLS_URL=file://$up
+    upstream_tools
   fi
   # The Android NDK from F-Droid's sdkmanager, at the version Chromium pins
   # (or the one in $ANDROID_NDK, which fdroid/build.sh has linked already).
@@ -129,6 +153,9 @@ rust|rust-rustup)
   export OWN_NCURSESW_DIR=$nc
   ls "$ssl/lib" "$nc/lib"
 
+  # build_rust.py builds Rust's LLVM with build.py, which takes libxml2 and
+  # zstd from OWN_TOOLS_URL once patched (by this part or the clang part).
+  upstream_tools
   python3 ci/.github/scripts/patch_toolchain_scripts.py src --rust
   python3 src/tools/rust/build_rust.py --build-bindgen --build-crubit --skip-test
 

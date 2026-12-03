@@ -47,6 +47,7 @@ if [ -z "${JOBS:-}" ]; then
   [ "$mem_jobs" -ge 1 ] || mem_jobs=1
   [ "$JOBS" -le "$mem_jobs" ] || JOBS=$mem_jobs
 fi
+export JOBS
 echo "== $JOBS parallel jobs ($(nproc) CPUs, $(awk '/^MemTotal:/ { print int($2 / 1048576) }' /proc/meminfo) GB RAM)"
 # The toolchain and tools scripts expect this repository at ci/.
 [ -e ci ] || ln -s . ci

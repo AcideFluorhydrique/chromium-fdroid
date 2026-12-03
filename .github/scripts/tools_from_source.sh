@@ -48,7 +48,7 @@ gperf)
   v=$(grep -A12 "'src/third_party/gperf'" <<<"$deps" | grep -oP "version:\d+@\K[0-9.]+(?=\.chromium)" | head -1)
   echo "gperf $v"
   curl -fsSL "https://ftp.gnu.org/gnu/gperf/gperf-$v.tar.gz" | tar -xz
-  (cd "gperf-$v" && ./configure -q && make -s -j"$(nproc)")
+  (cd "gperf-$v" && ./configure -q && make -s -j"${JOBS:-$(nproc)}")
   cp "gperf-$v/src/gperf" pkg/gperf
   ver=$(pkg/gperf --version | head -1)
   ;;

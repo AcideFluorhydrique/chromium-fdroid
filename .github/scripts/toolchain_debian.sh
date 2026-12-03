@@ -190,7 +190,12 @@ tools)
 
   curl -fsSL "https://nodejs.org/dist/$node_ver/node-$node_ver.tar.gz" | tar -xz
   prefix="$out/third_party/node/linux/node-linux-x64"
-  (cd "node-$node_ver" && ./configure --prefix="$prefix" && make -j"$(nproc)" install)
+  # V8's turboshaft files need up to ~3 GB each with g++ -O3: one job per 3 GB
+  # (23 jobs in a 26 GB build VM ran out of memory).
+  node_jobs=$(awk '/^MemTotal:/ { print int($2 / 3145728) }' /proc/meminfo)
+  [ "$node_jobs" -ge 1 ] || node_jobs=1
+  [ "$node_jobs" -le "${JOBS:-$(nproc)}" ] || node_jobs=${JOBS:-$(nproc)}
+  (cd "node-$node_ver" && ./configure --prefix="$prefix" && make -j"$node_jobs" install)
   rm -f "$prefix/bin/corepack"
   "$prefix/bin/node" --version
 

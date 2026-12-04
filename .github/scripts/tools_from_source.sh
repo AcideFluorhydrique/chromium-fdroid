@@ -109,11 +109,15 @@ rollup-wasm)
   v=$(gitiles "chromium/src/+/refs/tags/$VERSION/third_party/node/package.json" | grep -oP '"@rollup/wasm-node": "\K[0-9.]+')
   echo "@rollup/wasm-node $v"
   for i in 1 2 3; do [ -n "${NO_APT:-}" ] && break; apt-get install -y -q rustc cargo libstd-rust-dev-wasm32 lld binaryen nodejs npm && break; sleep 60; done
-  # Without Debian's rustc (it conflicts with the rustup package the toolchain
-  # build needs, see fdroid/build.sh), use a stable toolchain from rustup.
-  if ! command -v rustc >/dev/null && command -v rustup >/dev/null; then
+  # With rustup (Debian's rustc conflicts with the rustup package the
+  # toolchain build needs, see fdroid/build.sh), rustc and cargo are rustup's
+  # proxies, and rollup's rust/rust-toolchain.toml makes them install a
+  # stable toolchain without the wasm32 std. Install stable with it and pin
+  # it (RUSTUP_TOOLCHAIN overrides rust-toolchain.toml).
+  if command -v rustup >/dev/null; then
     rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
-    PATH=$(dirname "$(rustup which --toolchain stable cargo)"):$PATH
+    export RUSTUP_TOOLCHAIN=stable
+    PATH=$(dirname "$(rustup which cargo)"):$PATH
   fi
   rustc --version
   git clone -q --depth 1 -b "v$v" https://github.com/rollup/rollup.git rollup-src

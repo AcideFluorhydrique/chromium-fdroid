@@ -36,6 +36,24 @@ def main():
         "  raise RuntimeError('prebuilt pinned clang is disabled')\n\n\n"
         'def _UnusedDownloadPinnedClang():\n',
     )
+    # Cloning LLVM and Rust (several GB each) and fetching their submodules
+    # and cherry-picks can break off mid-transfer ("error: N bytes of body
+    # are still expected"), and CheckoutGitRepo does not retry. Retry those
+    # git network commands, as build.py's GitOutputWithRetry does for its
+    # own. A failed git clone removes the directory it made.
+    patch(
+        build_py,
+        '  if subprocess.call(command, env=env, shell=True) == 0:\n'
+        '    return True\n',
+        "  net = isinstance(command, str) and re.match(\n"
+        "      r'git (-C \\S+ )?(clone|fetch|submodule update)\\b', command)\n"
+        "  for i in range(5 if net else 1):\n"
+        "    if i:\n"
+        "      print(f'Failed; retrying in {60 * i} s.')\n"
+        "      time.sleep(60 * i)\n"
+        "    if subprocess.call(command, env=env, shell=True) == 0:\n"
+        "      return True\n",
+    )
     patch(
         build_py,
         'def AddCMakeToPath():\n',

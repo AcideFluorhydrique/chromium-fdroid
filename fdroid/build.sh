@@ -20,7 +20,8 @@
 #   PACKAGE_NAME  application id (default org.chromium.chrome.fdroid)
 #   JOBS          parallel jobs (default: nproc, but at most one per 2 GB of
 #                 RAM: a C++ job can take over 1 GB, and build VMs have no swap)
-#   JAVA_HOME     JDK (default: the one javac on PATH belongs to)
+#   JAVA_HOME     JDK when /usr/lib/jvm has none at the major version DEPS
+#                 names (default: the one javac on PATH belongs to)
 # For testing the script on GitHub Actions (6-hour jobs) only:
 #   TOOLCHAIN_PKG directory with toolchain artifacts (*.tar.zst) of earlier
 #                 toolchain builds, used instead of building the toolchain here
@@ -147,10 +148,24 @@ build() {
 configure() {
 
   echo "== JDK and Android SDK from the build server (fdroid/replaced-deps.txt)"
-  # Debian's OpenJDK (the recipe's sudo: installs the version DEPS names).
-  jdk=${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}
-  echo "JDK $jdk: $("$jdk/bin/javac" -version 2>&1); Chromium's: $(git -C src show HEAD:DEPS |
-    grep -oP "'jdk_version': '\K[^']+")"
+  # Debian's OpenJDK at the major version DEPS names (the recipe's sudo:
+  # installs it). Not simply JAVA_HOME: F-Droid's build server sets that to
+  # its default JDK 21, and Chromium's Java tools (turbine, ...) are built
+  # for 25 (UnsupportedClassVersionError, class file version 69.0).
+  cr_jdk=$(git -C src show HEAD:DEPS | grep -oP "'jdk_version': '\K[^']+")
+  jdk_major=$(grep -oP 'jdk-\K[0-9]+' <<<"$cr_jdk" || true)
+  jdk=
+  for d in ${jdk_major:+/usr/lib/jvm/java-$jdk_major-openjdk-*}; do
+    [ -x "$d/bin/javac" ] && jdk=$d && break
+  done
+  [ -n "$jdk" ] || jdk=${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}
+  echo "JDK $jdk: $("$jdk/bin/javac" -version 2>&1); Chromium's: $cr_jdk"
+  jdk_have=$("$jdk/bin/javac" -version 2>&1 | grep -oP 'javac \K[0-9]+')
+  if [ -n "$jdk_major" ] && [ "$jdk_have" != "$jdk_major" ]; then
+    echo "JDK $jdk_major (as DEPS names) is not installed, only $jdk_have" >&2
+    exit 1
+  fi
+  export JAVA_HOME=$jdk
   # Laid out like Chromium's (bin/java wrapper, no GraalVM javac).
   python3 -I fdroid/jdk_layout.py src "$jdk"
   # The SDK platform and build tools DEPS names, with F-Droid's sdkmanager

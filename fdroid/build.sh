@@ -103,6 +103,15 @@ GCLIENT
   # TODO: the hooks download Google's prebuilt clang, Rust, Node, GN and
   # Ninja, which build replaces; --nohooks plus the few hooks the build needs
   # would keep them out of the scanned tree.
+  # gclient sync runs the GCS downloads 8 at a time, and on a fresh
+  # depot_tools each first installs gsutil under a lock that the others give
+  # up on after 30 s. With a slow link that fails (LockError on
+  # external_bin/gsutil/gsutil_5.35): install it once, before.
+  for i in 1 2 3 4; do
+    (cd "$DEPOT_TOOLS" && python3 -c \
+      'import gsutil; gsutil.ensure_gsutil(gsutil.VERSION, gsutil.DEFAULT_BIN_DIR, False)') && break
+    [ "$i" -lt 4 ]; sleep $((i * 60))
+  done
   gclient sync --no-history -j 8
 
   echo "== delete the flagged files chrome_public_apk never reads"

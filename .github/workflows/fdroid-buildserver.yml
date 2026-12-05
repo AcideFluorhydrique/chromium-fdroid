@@ -8,10 +8,13 @@ name: fdroid build in F-Droid's buildserver image
 # scanner, then prebuild and build as fdroid runs them.
 #
 # GitHub's jobs stop after 6 hours and fdroid build cannot be relayed, so
-# build.sh stops after gn gen and `ninja -n chrome_public_apk`
-# (NINJA_DRY_RUN): everything up to compiling. fdroid build then fails for
-# want of the APK; the job checks the log for the ninja -n line instead.
-# The compile itself is tested by fdroid-build.yml (relayed).
+# build.sh runs gn gen and `ninja -n chrome_public_apk` (NINJA_DRY_RUN),
+# then compiles for real until NINJA_DEADLINE (the time left in the job)
+# and stops. fdroid build then fails for want of the APK; the job checks the
+# log for the ninja -n line and for no FAILED: step instead. That compile
+# runs the build's own tools (turbine, javac, ...) in F-Droid's environment,
+# which ninja -n does not (JDK 21 vs 25 on the build server). The whole
+# compile is tested by fdroid-build.yml (relayed).
 #
 # To fit in 6 hours, the toolchain parts (except those in fresh_toolchain)
 # and the tools come from earlier runs (TOOLCHAIN_PKG / TOOLS_PKG, passed
@@ -80,6 +83,8 @@ jobs:
           TOOLS_FROM: ${{ github.event_name == 'push' && 'AcideFluorhydrique/chromium-fdroid/44573113946' || inputs.tools_from }}
           FRESH: ${{ github.event_name != 'push' && inputs.fresh_toolchain || '' }}
         run: |
+          # ninja stops 20 minutes before the job's timeout.
+          echo "NINJA_DEADLINE=$(( $(date +%s) + (358 - 20) * 60 ))" >> "$GITHUB_ENV"
           mkdir -p tc tools
           for s in $TC_FROM; do
             gh run download "${s##*/}" -R "${s%/*}" -p 'chromium-tc-*' -D dl \
@@ -115,7 +120,7 @@ jobs:
           vc=$(sed -n 's/^    versionCode: //p' fdroiddata/metadata/$appid.yml | tail -1)
           echo "BUILD=$appid:$vc" >> "$GITHUB_ENV"
 
-      - name: fdroid build --on-server (to ninja -n)
+      - name: fdroid build --on-server (ninja -n, then compile until the deadline)
         run: |
           cat > inside.sh <<'INSIDE'
           set -euo pipefail
@@ -180,7 +185,7 @@ jobs:
           # Ours: the toolchain parts and tools from earlier runs, and stop
           # after ninja -n (sudo --preserve-env and fdroid pass them on).
           rc=0
-          (unset CI; export TOOLCHAIN_PKG=/w/tc TOOLS_PKG=/w/tools NINJA_DRY_RUN=1
+          (unset CI; export TOOLCHAIN_PKG=/w/tc TOOLS_PKG=/w/tools NINJA_DRY_RUN=1 NINJA_DEADLINE
            $fdroid build --verbose --test --refresh-scanner --on-server --no-tarball "$BUILD") || rc=$?
           echo "fdroid build exit code: $rc"
           apt-get install -y sudo || true
@@ -191,14 +196,20 @@ jobs:
           INSIDE
           mkdir -p out
           rc=0
-          docker run --rm -v "$GITHUB_WORKSPACE:/w" -e BUILD -e FDROIDSERVER_COMMIT -e BOOTSTRAP_COMMIT \
+          docker run --rm -v "$GITHUB_WORKSPACE:/w" -e BUILD -e NINJA_DEADLINE -e FDROIDSERVER_COMMIT -e BOOTSTRAP_COMMIT \
             --entrypoint /bin/bash "$IMAGE" /w/inside.sh 2>&1 | tee out/fdroid-build.log || rc=$?
           sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
           [ -f out/toolchain-report.md ] && cat out/toolchain-report.md >> "$GITHUB_STEP_SUMMARY"
-          if grep -q 'ninja -n chrome_public_apk: ok' out/fdroid-build.log; then
-            grep -E "Scanner found|Scanning source|ninja -n chrome_public_apk: ok" out/fdroid-build.log \
-              | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY" || true
-            echo "fdroid build got through the scanner, prebuild, build's configure and ninja -n"
+          if grep -q 'FAILED: ' out/fdroid-build.log; then
+            echo "::error::a build step failed (see below)"
+            grep -m1 -A20 'FAILED: ' out/fdroid-build.log | cut -c1-400
+            exit 1
+          elif grep -q 'ninja -n chrome_public_apk: ok' out/fdroid-build.log; then
+            last=$(grep -oE '\[[0-9]+/[0-9]+\]' out/fdroid-build.log | tail -1)
+            { grep -E "Scanner found|Scanning source|JDK /usr|ninja -n chrome_public_apk: ok|NINJA_TIMEOUT" \
+                out/fdroid-build.log | sed 's/^/    /'
+              echo "    last ninja step: ${last:-none}"; } >> "$GITHUB_STEP_SUMMARY" || true
+            echo "fdroid build got through the scanner, prebuild, configure, ninja -n and compiled to ${last:-nothing}"
           else
             echo "::error::fdroid build stopped before ninja -n (see the log)"
             tail -80 out/fdroid-build.log

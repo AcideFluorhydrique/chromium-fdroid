@@ -28,7 +28,8 @@
 #   TOOLS_PKG     directory with the tools-from-source artifacts, likewise
 #   NINJA_TIMEOUT stop ninja after this many seconds and exit 0
 #   NINJA_DEADLINE the same as a Unix time
-#   NINJA_DRY_RUN  run ninja -n only (every input there?) and stop
+#   NINJA_DRY_RUN  run ninja -n only (every input there?) and stop; with
+#                 NINJA_TIMEOUT/NINJA_DEADLINE, then compile until that
 #
 # The Debian packages it needs are in the recipe's sudo: section (the scripts
 # it calls are run with NO_APT=1 and never use apt themselves).
@@ -300,7 +301,8 @@ run_ninja() {
     fi
     src/third_party/ninja/ninja -C src/out/Default -n chrome_public_apk > ninja-dry-run.log
     echo "ninja -n chrome_public_apk: ok ($(wc -l < ninja-dry-run.log) lines)"
-    return 0
+    # With a time limit as well: then compile for real until it runs out.
+    [ -n "${NINJA_TIMEOUT:-}" ] || return 0
   fi
   if [ -n "${NINJA_TIMEOUT:-}" ]; then
     [ "$NINJA_TIMEOUT" -gt 60 ] || { echo "no time left for ninja"; return 0; }

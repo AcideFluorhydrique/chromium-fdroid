@@ -185,7 +185,11 @@ jobs:
           # Ours: the toolchain parts and tools from earlier runs, and stop
           # after ninja -n (sudo --preserve-env and fdroid pass them on).
           rc=0
-          (unset CI; export TOOLCHAIN_PKG=/w/tc TOOLS_PKG=/w/tools NINJA_DRY_RUN=1 NINJA_DEADLINE
+          # TOOLS_PKG only with tools in it (tool-* artifacts expire; build.sh
+          # then builds them itself, and takes an empty TOOLS_PKG as missing).
+          tools_pkg=; [ -z "$(ls -A /w/tools)" ] || tools_pkg=/w/tools
+          (unset CI; export TOOLCHAIN_PKG=/w/tc NINJA_DRY_RUN=1 NINJA_DEADLINE
+           [ -z "$tools_pkg" ] || export TOOLS_PKG=$tools_pkg
            $fdroid build --verbose --test --refresh-scanner --on-server --no-tarball "$BUILD") || rc=$?
           echo "fdroid build exit code: $rc"
           apt-get install -y sudo || true

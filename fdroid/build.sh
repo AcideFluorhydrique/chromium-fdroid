@@ -218,7 +218,8 @@ configure() {
 
   echo "== prebuilt tools the build reads, from source: $TOOLS_FROM_SOURCE"
   rm -rf tools-build && mkdir tools-build
-  if [ -n "${TOOLS_PKG:-}" ]; then
+  # (An empty TOOLS_PKG: the artifacts it was filled from have expired.)
+  if [ -n "${TOOLS_PKG:-}" ] && [ -n "$(ls -A "$TOOLS_PKG" 2>/dev/null)" ]; then
     cp -a "$TOOLS_PKG" tools-build/pkg
   else
     for tool in $TOOLS_FROM_SOURCE; do

@@ -268,6 +268,7 @@ use_siso = false
 use_mold = false
 dcheck_always_on = false
 chrome_public_manifest_package = "$PACKAGE_NAME"
+debuggable_apks = false
 ARGS
   cat variant.gn >> src/out/Default/args.gn
   (cd src && buildtools/linux64/gn gen out/Default)
@@ -319,6 +320,15 @@ run_ninja() {
   mkdir -p fdroid-out
   python3 -I fdroid/unsign_apk.py src/out/Default/apks/ChromePublic.apk \
     fdroid-out/ChromePublic-unsigned.apk
+  # fdroid build refuses an APK with android:debuggable or android:testOnly
+  # (Chromium sets debuggable unless is_official_build: debuggable_apks).
+  aapt2=$(ls -d "$root"/android-sdk/build-tools/*/aapt2 | tail -1)
+  badging=$("$aapt2" dump badging fdroid-out/ChromePublic-unsigned.apk)
+  if grep -E "^application-debuggable|testOnly" <<<"$badging"; then
+    echo "ChromePublic-unsigned.apk is debuggable or testOnly" >&2
+    exit 1
+  fi
+  grep -E "^package:" <<<"$badging"
 }
 
 "$cmd"

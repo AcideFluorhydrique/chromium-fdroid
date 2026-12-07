@@ -20,14 +20,16 @@
 #   PACKAGE_NAME  application id (default org.chromium.chrome.fdroid)
 #   JOBS          parallel jobs (default: nproc, but at most one per 2 GB of
 #                 RAM: a C++ job can take over 1 GB, and build VMs have no swap)
-#   JAVA_HOME     JDK (default: the one javac on PATH belongs to)
+#   JAVA_HOME     JDK when /usr/lib/jvm has none at the major version DEPS
+#                 names (default: the one javac on PATH belongs to)
 # For testing the script on GitHub Actions (6-hour jobs) only:
 #   TOOLCHAIN_PKG directory with toolchain artifacts (*.tar.zst) of earlier
 #                 toolchain builds, used instead of building the toolchain here
 #   TOOLS_PKG     directory with the tools-from-source artifacts, likewise
 #   NINJA_TIMEOUT stop ninja after this many seconds and exit 0
 #   NINJA_DEADLINE the same as a Unix time
-#   NINJA_DRY_RUN  run ninja -n only (every input there?) and stop
+#   NINJA_DRY_RUN  run ninja -n only (every input there?) and stop; with
+#                 NINJA_TIMEOUT/NINJA_DEADLINE, then compile until that
 #
 # The Debian packages it needs are in the recipe's sudo: section (the scripts
 # it calls are run with NO_APT=1 and never use apt themselves).
@@ -102,6 +104,15 @@ GCLIENT
   # TODO: the hooks download Google's prebuilt clang, Rust, Node, GN and
   # Ninja, which build replaces; --nohooks plus the few hooks the build needs
   # would keep them out of the scanned tree.
+  # gclient sync runs the GCS downloads 8 at a time, and on a fresh
+  # depot_tools each first installs gsutil under a lock that the others give
+  # up on after 30 s. With a slow link that fails (LockError on
+  # external_bin/gsutil/gsutil_5.35): install it once, before.
+  for i in 1 2 3 4; do
+    (cd "$DEPOT_TOOLS" && python3 -c \
+      'import gsutil; gsutil.ensure_gsutil(gsutil.VERSION, gsutil.DEFAULT_BIN_DIR, False)') && break
+    [ "$i" -lt 4 ]; sleep $((i * 60))
+  done
   gclient sync --no-history -j 8
 
   echo "== delete the flagged files chrome_public_apk never reads"
@@ -147,10 +158,24 @@ build() {
 configure() {
 
   echo "== JDK and Android SDK from the build server (fdroid/replaced-deps.txt)"
-  # Debian's OpenJDK (the recipe's sudo: installs the version DEPS names).
-  jdk=${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}
-  echo "JDK $jdk: $("$jdk/bin/javac" -version 2>&1); Chromium's: $(git -C src show HEAD:DEPS |
-    grep -oP "'jdk_version': '\K[^']+")"
+  # Debian's OpenJDK at the major version DEPS names (the recipe's sudo:
+  # installs it). Not simply JAVA_HOME: F-Droid's build server sets that to
+  # its default JDK 21, and Chromium's Java tools (turbine, ...) are built
+  # for 25 (UnsupportedClassVersionError, class file version 69.0).
+  cr_jdk=$(git -C src show HEAD:DEPS | grep -oP "'jdk_version': '\K[^']+")
+  jdk_major=$(grep -oP 'jdk-\K[0-9]+' <<<"$cr_jdk" || true)
+  jdk=
+  for d in ${jdk_major:+/usr/lib/jvm/java-$jdk_major-openjdk-*}; do
+    [ -x "$d/bin/javac" ] && jdk=$d && break
+  done
+  [ -n "$jdk" ] || jdk=${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}
+  echo "JDK $jdk: $("$jdk/bin/javac" -version 2>&1); Chromium's: $cr_jdk"
+  jdk_have=$("$jdk/bin/javac" -version 2>&1 | grep -oP 'javac \K[0-9]+')
+  if [ -n "$jdk_major" ] && [ "$jdk_have" != "$jdk_major" ]; then
+    echo "JDK $jdk_major (as DEPS names) is not installed, only $jdk_have" >&2
+    exit 1
+  fi
+  export JAVA_HOME=$jdk
   # Laid out like Chromium's (bin/java wrapper, no GraalVM javac).
   python3 -I fdroid/jdk_layout.py src "$jdk"
   # The SDK platform and build tools DEPS names, with F-Droid's sdkmanager
@@ -193,7 +218,8 @@ configure() {
 
   echo "== prebuilt tools the build reads, from source: $TOOLS_FROM_SOURCE"
   rm -rf tools-build && mkdir tools-build
-  if [ -n "${TOOLS_PKG:-}" ]; then
+  # (An empty TOOLS_PKG: the artifacts it was filled from have expired.)
+  if [ -n "${TOOLS_PKG:-}" ] && [ -n "$(ls -A "$TOOLS_PKG" 2>/dev/null)" ]; then
     cp -a "$TOOLS_PKG" tools-build/pkg
   else
     for tool in $TOOLS_FROM_SOURCE; do
@@ -242,6 +268,7 @@ use_siso = false
 use_mold = false
 dcheck_always_on = false
 chrome_public_manifest_package = "$PACKAGE_NAME"
+debuggable_apks = false
 ARGS
   cat variant.gn >> src/out/Default/args.gn
   (cd src && buildtools/linux64/gn gen out/Default)
@@ -276,7 +303,8 @@ run_ninja() {
     fi
     src/third_party/ninja/ninja -C src/out/Default -n chrome_public_apk > ninja-dry-run.log
     echo "ninja -n chrome_public_apk: ok ($(wc -l < ninja-dry-run.log) lines)"
-    return 0
+    # With a time limit as well: then compile for real until it runs out.
+    [ -n "${NINJA_TIMEOUT:-}" ] || return 0
   fi
   if [ -n "${NINJA_TIMEOUT:-}" ]; then
     [ "$NINJA_TIMEOUT" -gt 60 ] || { echo "no time left for ninja"; return 0; }
@@ -292,6 +320,15 @@ run_ninja() {
   mkdir -p fdroid-out
   python3 -I fdroid/unsign_apk.py src/out/Default/apks/ChromePublic.apk \
     fdroid-out/ChromePublic-unsigned.apk
+  # fdroid build refuses an APK with android:debuggable or android:testOnly
+  # (Chromium sets debuggable unless is_official_build: debuggable_apks).
+  aapt2=$(ls -d "$root"/android-sdk/build-tools/*/aapt2 | tail -1)
+  badging=$("$aapt2" dump badging fdroid-out/ChromePublic-unsigned.apk)
+  if grep -E "^application-debuggable|testOnly" <<<"$badging"; then
+    echo "ChromePublic-unsigned.apk is debuggable or testOnly" >&2
+    exit 1
+  fi
+  grep -E "^package:" <<<"$badging"
 }
 
 "$cmd"

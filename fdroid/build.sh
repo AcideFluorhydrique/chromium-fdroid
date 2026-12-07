@@ -59,7 +59,7 @@ echo "== $JOBS parallel jobs ($(nproc) CPUs, $(awk '/^MemTotal:/ { print int($2 
 # Impress out, the small patches, the prebuilt Java build tools from Maven
 # Central and Google Maven, and no Google sysroot.
 VARIANT="androidx=release stubs genstubs gms=microg drop=playcore,mlkit,impress gnargs
-  patch=cast,shape,castoff,status,fido,nogms tools=r8,turbine,aapt2,protoc,kotlinc nosysroot"
+  patch=cast,shape,castoff,status,fido,nogms,nofre tools=r8,turbine,aapt2,protoc,kotlinc nosysroot"
 TOOLS_FROM_SOURCE="gperf esbuild tsc rollup-wasm golang"
 
 depot_tools() {

@@ -51,7 +51,8 @@ Usage: gms_variant.py <src dir> <spec>
                  services Binder calls fail instead of using GmsClient),
                  nogms (never use Play services even when installed:
                  ExternalAuthUtils reports them missing, location uses
-                 Android's LocationManager).
+                 Android's LocationManager), nofre (no first-run screens: no
+                 Terms of Service page, metrics reporting stays off).
 
   nosysroot      Build the host tools against the build machine's own system
                  instead of Chromium's prebuilt Debian sysroot: prints
@@ -459,6 +460,23 @@ def apply_patches(src, names):
         lp = os.path.join(src, 'services/device/geolocation/android/java/src/org/chromium/device/geolocation/LocationProviderFactory.java')
         patch_file(lp, '        if (sUseGmsCoreLocationProvider\n', '        if (false && sUseGmsCoreLocationProvider\n')
         print('patched ExternalAuthUtils and LocationProviderFactory: never use Play services', file=sys.stderr)
+    if 'nofre' in names:
+        # No first-run experience: it shows Google's Terms of Service and a
+        # metrics opt-in, both on by default. Mark the flow complete instead
+        # (a Java pref; FirstRunUtils.cacheFirstRunPrefs() records the EULA
+        # state natively once native is up), as --disable-fre does in tests.
+        # Metrics and crash uploading stay off: they are only switched on by
+        # the FRE's checkbox or later in settings.
+        path = os.path.join(src, 'chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java')
+        patch_file(path,
+                   '    public static boolean checkIfFirstRunIsNecessary(boolean preferLightweightFre, boolean isCct) {\n',
+                   '    public static boolean checkIfFirstRunIsNecessary(boolean preferLightweightFre, boolean isCct) {\n'
+                   '        // F-Droid build: no first-run screens (Terms of Service, metrics opt-in).\n'
+                   '        if (!FirstRunStatus.getFirstRunFlowComplete()) {\n'
+                   '            FirstRunStatus.setFirstRunFlowComplete(true);\n'
+                   '        }\n'
+                   '        if (true) return false;\n')
+        print('patched FirstRunFlowSequencer: no first-run experience', file=sys.stderr)
     if 'fido' in names:
         patch_fido(os.path.join(src, 'components/webauthn/android/java/src/org/chromium/components/webauthn/Fido2ApiCall.java'))
 

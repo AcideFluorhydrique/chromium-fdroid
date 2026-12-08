@@ -269,8 +269,18 @@ use_mold = false
 dcheck_always_on = false
 chrome_public_manifest_package = "$PACKAGE_NAME"
 debuggable_apks = false
+use_dummy_lastchange = false
 ARGS
   cat variant.gn >> src/out/Default/args.gn
+  # chrome://version's Revision: non-official builds default to
+  # LASTCHANGE.dummy (all zeros). The real LASTCHANGE comes from the tag's
+  # commit (gclient's lastchange hook), so it does not depend on the machine.
+  grep -q '^LASTCHANGE=[0-9a-f]\{40\}-' src/build/util/LASTCHANGE &&
+    ! grep -q '^LASTCHANGE=0\{40\}' src/build/util/LASTCHANGE || {
+    echo "src/build/util/LASTCHANGE is missing or all zeros" >&2
+    exit 1
+  }
+  cat src/build/util/LASTCHANGE
   (cd src && buildtools/linux64/gn gen out/Default)
   touch src/out/Default/.fdroid-configured
 }

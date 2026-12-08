@@ -67,7 +67,9 @@ jobs:
         with:
           sparse-checkout: |
             fdroid/metadata
+            fdroid/scanignore.txt
             reports
+          sparse-checkout-cone-mode: false
       - id: v
         env:
           INPUT_VERSION: ${{ inputs.version }}
@@ -99,6 +101,14 @@ jobs:
           echo "NDK: Chromium $want, recipe $have"
           [ "$want" = "$have" ] || {
             echo "::error::Chromium $v uses NDK $want; the recipe's ndk: is $have"
+            exit 1
+          }
+          # The scanner on GitHub reads fdroid/scanignore.txt; F-Droid's reads
+          # the recipe's scanignore: (with src/). They must list the same paths.
+          diff <(grep -v '^#' fdroid/scanignore.txt | grep . | sort) \
+            <(sed -n '/^    scanignore:/,/^    [a-z]/p' fdroid/metadata/org.chromium.chrome.fdroid.yml \
+              | grep -oP '^      - src/\K.*' | sort) || {
+            echo "::error::fdroid/scanignore.txt and the recipe's scanignore: differ"
             exit 1
           }
 

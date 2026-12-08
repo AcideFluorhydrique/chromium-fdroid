@@ -100,9 +100,13 @@ MaintainerNotes: |-
   BUILD * 100000 + PATCH * 100 + ABI digit, ABI 00 = arm, 04 = arm64,
   09 = x64. Example: 158.0.8127.36 arm64 = 812703604.
 
-  New versions: https://chromiumdash.appspot.com/releases?platform=Android
-  (Stable). The Repo needs reports/<version>/prune-list.txt (scan.yml)
-  and reports/<version>/cipd-pins.json (sync-trim.yml) for each version.
+  New versions: the Repo's release.yml checks Android Stable every day
+  (https://chromiumdash.appspot.com/releases?platform=Android). For a new
+  version it writes reports/<version>/prune-list.txt (scan.yml) and
+  reports/<version>/cipd-pins.json (sync-trim.yml), builds this recipe on
+  GitHub Actions (a scanner finding fails it), and only then tags
+  v<version> with fdroid/release.txt holding versionName and versionCode.
+  checkupdates reads that file at the tag.
 
   NDK version: grep android_ndk_version src/DEPS
 
@@ -112,7 +116,8 @@ MaintainerNotes: |-
   fdroid/scanignore.txt in the Repo).
 
 ArchivePolicy: 3
-AutoUpdateMode: None
-UpdateCheckMode: None
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+UpdateCheckData: fdroid/release.txt|versionCode=(\d+)|.|versionName=(\S+)
 CurrentVersion: 158.0.8127.36
 CurrentVersionCode: 812703604

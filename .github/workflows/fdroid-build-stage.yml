@@ -50,6 +50,21 @@ on:
         type: string
         required: false
         default: ""
+      ref:
+        description: "stage 1 only: commit to check out (empty = the run's own)"
+        type: string
+        required: false
+        default: ""
+      toolchain_here:
+        description: "stage 1 only: take the chromium-tc-* artifacts this run uploaded"
+        type: boolean
+        required: false
+        default: false
+      strict_scan:
+        description: "stage 1 only: fail when the scanner fails or finds anything"
+        type: boolean
+        required: false
+        default: false
     outputs:
       done:
         description: "true when this stage produced the APK"
@@ -77,6 +92,14 @@ jobs:
         if: inputs.stage == 1 && inputs.resume_from == ''
         with:
           path: repo
+          ref: ${{ inputs.ref }}
+
+      - name: Download the toolchain this run built
+        if: inputs.stage == 1 && inputs.resume_from == '' && inputs.toolchain_here
+        uses: actions/download-artifact@v4
+        with:
+          pattern: chromium-tc-*
+          path: dl-here
 
       - name: Download toolchain and tools from earlier runs
         if: inputs.stage == 1 && inputs.resume_from == ''
@@ -87,6 +110,10 @@ jobs:
           TOOLS_FROM: ${{ inputs.tools_from }}
         run: |
           mkdir -p tc tools
+          if [ -d dl-here ]; then
+            find dl-here -name '*.tar.zst' -exec mv -f -t tc {} +
+            rm -rf dl-here
+          fi
           i=0
           for s in $TC_FROM; do
             i=$((i + 1))
@@ -157,6 +184,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           CPU: ${{ inputs.cpu }}
           SCAN: ${{ inputs.scan }}
+          STRICT_SCAN: ${{ inputs.strict_scan && '1' || '' }}
           NINJA_MINUTES: ${{ inputs.ninja_minutes }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
         run: |
@@ -198,10 +226,20 @@ jobs:
             echo "::endgroup::"
             if [ "$SCAN" = true ]; then
               echo "::group::scanner"
+              scan_rc=0
               run "python3 -m venv /w/fd && /w/fd/bin/pip install -q fdroidserver==2.4.5 \
                 && /w/fd/bin/python -I .github/scripts/fdroid_scan.py src /w/scan --ignore fdroid/scanignore.txt" \
-                || echo "scanner failed"
+                || { scan_rc=$?; echo "scanner failed"; }
               rm -rf /w/fd
+              # A new version: anything the scanner finds needs a person
+              # (scanignore, a prune rule or a new non-free dependency).
+              if [ -n "$STRICT_SCAN" ]; then
+                [ "$scan_rc" = 0 ] || exit 1
+                grep -q '^## fdroid scanner: 0 findings' /w/scan/summary.md || {
+                  echo "::error::the scanner found something; see the scan artifact"
+                  exit 1
+                }
+              fi
               echo "::endgroup::"
             fi
           fi
@@ -214,7 +252,7 @@ jobs:
           echo "::endgroup::"
           INSIDE
           rc=0
-          docker run --rm -v "$GITHUB_WORKSPACE:/w" -e STAGE -e VERSION -e CPU -e SCAN -e NINJA_MINUTES -e DRY_RUN \
+          docker run --rm -v "$GITHUB_WORKSPACE:/w" -e STAGE -e VERSION -e CPU -e SCAN -e STRICT_SCAN -e NINJA_MINUTES -e DRY_RUN \
             -e DEADLINE="$deadline" debian:trixie bash /w/inside.sh || rc=$?
           # The container made its builder user the owner of the whole workspace,
           # its root included; give it back to the runner for the steps after.

@@ -59,6 +59,32 @@ on:
         required: false
         default: ""
         type: string
+  # From release.yml: build a commit that has reports/<version>/, with the
+  # toolchain that the same run built, and fail on any scanner finding.
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      cpu:
+        required: false
+        default: "arm64"
+        type: string
+      ref:
+        description: "commit to build (empty = the run's own)"
+        required: false
+        default: ""
+        type: string
+      toolchain_here:
+        description: "take the chromium-tc-* artifacts of this run"
+        required: false
+        default: false
+        type: boolean
+      strict_scan:
+        description: "fail when the scanner finds anything"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   actions: read
@@ -73,11 +99,14 @@ jobs:
       cpu: ${{ inputs.cpu }}
       toolchain_from: ${{ inputs.toolchain_from }}
       tools_from: ${{ inputs.tools_from }}
-      scan: ${{ inputs.scan }}
+      scan: ${{ inputs.scan != false }}
       ninja_minutes: ${{ inputs.ninja_minutes }}
       resume_from: ${{ inputs.resume_from }}
-      dry_run: ${{ inputs.dry_run }}
+      dry_run: ${{ inputs.dry_run || false }}
       fresh_toolchain: ${{ inputs.fresh_toolchain }}
+      ref: ${{ inputs.ref }}
+      toolchain_here: ${{ inputs.toolchain_here || false }}
+      strict_scan: ${{ inputs.strict_scan || false }}
 
   stage2:
     needs: stage1

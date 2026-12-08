@@ -1,0 +1,227 @@
+name: New Chromium version
+
+# Every day: is there a new Android Stable? If so, in one run:
+#   1. sync-trim.yml and scan.yml write reports/<version>/ (cipd-pins.json,
+#      prune-list.txt) and commit them to this branch; toolchain-debian.yml
+#      builds the toolchain at the same time.
+#   2. fdroid-build.yml builds the commit that has those reports, with that
+#      toolchain, and fails on any scanner finding.
+#   3. With an APK of the right version, tag v<version> on a commit that adds
+#      fdroid/release.txt (versionName, versionCode). fdroiddata's
+#      UpdateCheckMode: Tags reads that file at the tag, and checkupdates adds
+#      the new build.
+# If a step fails, an issue says which one: a new version can need a person
+# (a scanignore entry, a patch that no longer applies, another NDK).
+#
+# The schedule only runs on the default branch. workflow_dispatch on another
+# branch with publish off tests everything up to the tag without pushing it.
+
+on:
+  schedule:
+    - cron: "41 7 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Chromium version (empty = the latest Android Stable)"
+        required: false
+        default: ""
+        type: string
+      publish:
+        description: "push the tag (off: show what would be tagged)"
+        required: false
+        default: true
+        type: boolean
+      force:
+        description: "run even if the tag exists already"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  actions: read
+  contents: write
+  issues: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CPU: arm64
+  # build/util/android_chrome_version.py: ABI digit of chrome_public_apk.
+  ABI: "04"
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      todo: ${{ steps.v.outputs.todo }}
+      reports: ${{ steps.v.outputs.reports }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            fdroid/metadata
+            reports
+      - id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          v="$INPUT_VERSION"
+          if [ -z "$v" ]; then
+            v=$(curl -fsSL --retry 5 "https://chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Android&num=1" | jq -r '.[0].version')
+          fi
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad version: '$v'"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Chromium $v"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$v" > /dev/null && [ "$FORCE" != true ]; then
+            echo "v$v is tagged already"
+            echo "todo=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "todo=true" >> "$GITHUB_OUTPUT"
+          if [ -f "reports/$v/prune-list.txt" ] && [ -f "reports/$v/cipd-pins.json" ]; then
+            echo "reports=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "reports=false" >> "$GITHUB_OUTPUT"
+          fi
+          # F-Droid's build server installs the NDK the recipe names; the build
+          # links it in place of Chromium's, so they must be the same.
+          deps=$(curl -fsSL --retry 5 "https://chromium.googlesource.com/chromium/src/+/refs/tags/$v/DEPS?format=TEXT" | base64 -d)
+          want=$(grep -oP "'android_ndk_version': Str\('(\d+@)?\K[0-9.]+" <<<"$deps")
+          have=$(grep -oP '^    ndk: \K\S+' fdroid/metadata/org.chromium.chrome.fdroid.yml | tail -1)
+          echo "NDK: Chromium $want, recipe $have"
+          [ "$want" = "$have" ] || {
+            echo "::error::Chromium $v uses NDK $want; the recipe's ndk: is $have"
+            exit 1
+          }
+
+  sync:
+    needs: check
+    if: needs.check.outputs.todo == 'true' && needs.check.outputs.reports == 'false'
+    uses: ./.github/workflows/sync-trim.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+      branch: ${{ github.ref_name }}
+
+  scan:
+    needs: check
+    if: needs.check.outputs.todo == 'true' && needs.check.outputs.reports == 'false'
+    uses: ./.github/workflows/scan.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+      branch: ${{ github.ref_name }}
+
+  toolchain:
+    needs: check
+    if: needs.check.outputs.todo == 'true'
+    uses: ./.github/workflows/toolchain-debian.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+
+  # The commit to build: this branch now, which has the reports.
+  ref:
+    needs: [check, sync, scan, toolchain]
+    if: >-
+      !cancelled() && needs.check.outputs.todo == 'true' &&
+      needs.toolchain.result == 'success' &&
+      needs.sync.result != 'failure' && needs.scan.result != 'failure'
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.r.outputs.sha }}
+    steps:
+      - id: r
+        env:
+          V: ${{ needs.check.outputs.version }}
+          BRANCH: ${{ github.ref_name }}
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone -q --depth 1 -b "$BRANCH" "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" repo
+          ls -l "repo/reports/$V/prune-list.txt" "repo/reports/$V/cipd-pins.json"
+          echo "sha=$(git -C repo rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git -C repo log --oneline -3
+
+  build:
+    needs: [check, ref]
+    if: ${{ !cancelled() && needs.ref.result == 'success' }}
+    uses: ./.github/workflows/fdroid-build.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+      ref: ${{ needs.ref.outputs.sha }}
+      toolchain_here: true
+      strict_scan: true
+
+  tag:
+    needs: [check, ref, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: fdroid-recipe-${{ needs.check.outputs.version }}-*
+          path: out
+
+      - name: Check the APK and tag
+        env:
+          V: ${{ needs.check.outputs.version }}
+          SHA: ${{ needs.ref.outputs.sha }}
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+          TOKEN: ${{ github.token }}
+        run: |
+          apk=$(find out -name ChromePublic-unsigned.apk | head -1)
+          [ -n "$apk" ] || { echo "::error::no APK in the build's artifacts"; exit 1; }
+          IFS=. read -r _ _ b p <<<"$V"
+          code=$((b * 100000 + p * 100 + 10#$ABI))
+          aapt2=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          badging=$("$aapt2" dump badging "$apk" | grep -E "^package:")
+          echo "$badging"
+          grep -q "versionCode='$code'" <<<"$badging" || { echo "::error::versionCode is not $code"; exit 1; }
+          grep -q "versionName='$V'" <<<"$badging" || { echo "::error::versionName is not $V"; exit 1; }
+          sha256sum "$apk"
+
+          git clone -q "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" repo
+          cd repo
+          git checkout -q "$SHA"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          printf 'versionName=%s\nversionCode=%s\n' "$V" "$code" > fdroid/release.txt
+          git add fdroid/release.txt
+          git commit -q -m "Chromium $V" -m "Built and checked by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          git tag -f "v$V"
+          git show --stat HEAD
+          if [ "$PUBLISH" != true ]; then
+            echo "publish is off: v$V not pushed"
+            exit 0
+          fi
+          git push -q origin "v$V"
+          # Also on the branch when nothing else landed there meanwhile.
+          git push -q origin "HEAD:$GITHUB_REF_NAME" || echo "$GITHUB_REF_NAME moved on; only the tag has release.txt"
+          echo "### v$V tagged" >> "$GITHUB_STEP_SUMMARY"
+
+  report:
+    needs: [check, sync, scan, toolchain, ref, build, tag]
+    if: failure()
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.check.outputs.version }}
+          RESULTS: >-
+            check=${{ needs.check.result }} sync=${{ needs.sync.result }}
+            scan=${{ needs.scan.result }} toolchain=${{ needs.toolchain.result }}
+            ref=${{ needs.ref.result }} build=${{ needs.build.result }} tag=${{ needs.tag.result }}
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          title="Automatic update to Chromium ${V:-?} failed"
+          body=$(printf '%s\n\nRun: %s\nBranch: %s\n\nJobs: %s\n' \
+            "The automatic update stopped. Look at the first failed job in the run." \
+            "$url" "$GITHUB_REF_NAME" "$RESULTS")
+          n=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq ".[] | select(.title == \"$title\") | .number" | head -1)
+          if [ -n "$n" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="$body" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" > /dev/null
+          fi

@@ -20,6 +20,16 @@ on:
         required: false
         default: '["clang","rust","tools"]'
         type: string
+  # From release.yml; the artifacts then belong to that run.
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      parts:
+        required: false
+        default: '["clang","rust","tools"]'
+        type: string
 
 jobs:
   resolve:

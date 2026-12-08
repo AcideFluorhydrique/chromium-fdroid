@@ -11,6 +11,17 @@ on:
         required: false
         default: ""
         type: string
+  # From release.yml: commit the reports to that run's branch.
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      branch:
+        description: "branch to commit reports/<version>/ to (empty = the default branch)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -118,8 +129,10 @@ jobs:
 
       # 報告直接存進 repo 的 reports/<版本>/，方便大家在 GitHub 上看，也不怕 artifact 服務出問題
       - name: Commit report
+        env:
+          BRANCH: ${{ inputs.branch }}
         run: |
-          git clone -q --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" repo
+          git clone -q --depth 1 ${BRANCH:+-b "$BRANCH"} "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" repo
           d="repo/reports/$VERSION"
           mkdir -p "$d"
           cp "scan-$VERSION/summary.md" "$d/fdroid-scan.md"

@@ -27,6 +27,9 @@ prebuild does not sync these packages (fdroid/replaced-deps.txt):
       publishes the same stubs in platform/prebuilts/sdk
       (current/system/android.jar, Apache-2.0), fetched at a pinned commit.
       base:flagged_apis_java compiles against them (WebViewDelegate).
+  android_system_sdk/cipd/api-versions_system.xml
+      From the same AOSP commit (current/system/data/api-versions.xml);
+      from 159 the build turns it into an API database for the system stubs.
 """
 
 import base64
@@ -229,13 +232,16 @@ def android_system(src, work):
     run(['git', 'init', '-q', d])
     run(['git', '-C', d, 'fetch', '-q', '--depth', '1', '--filter=blob:none', PREBUILTS_SDK,
          PREBUILTS_SDK_REVISION])
-    run(['git', '-C', d, 'sparse-checkout', 'set', '--no-cone', '/current/system/android.jar'])
+    run(['git', '-C', d, 'sparse-checkout', 'set', '--no-cone', '/current/system/android.jar',
+         '/current/system/data/api-versions.xml'])
     run(['git', '-C', d, 'checkout', '-q', 'FETCH_HEAD'])
-    out = os.path.join(src, 'third_party/android_system_sdk/cipd/android_system.jar')
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    shutil.copyfile(os.path.join(d, 'current/system/android.jar'), out)
-    print(f'java_tools: android_system_sdk/cipd/android_system.jar <- AOSP prebuilts/sdk '
-          f'{PREBUILTS_SDK_REVISION[:12]} current/system/android.jar')
+    cipd = os.path.join(src, 'third_party/android_system_sdk/cipd')
+    os.makedirs(cipd, exist_ok=True)
+    for theirs, ours in (('android.jar', 'android_system.jar'),
+                         ('data/api-versions.xml', 'api-versions_system.xml')):
+        shutil.copyfile(os.path.join(d, 'current/system', theirs), os.path.join(cipd, ours))
+        print(f'java_tools: android_system_sdk/cipd/{ours} <- AOSP prebuilts/sdk '
+              f'{PREBUILTS_SDK_REVISION[:12]} current/system/{theirs}')
 
 
 def main():

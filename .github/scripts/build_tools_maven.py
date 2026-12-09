@@ -165,7 +165,7 @@ EXPAND_FLAG_FILES = """
 
 
 def public_api_only(java):
-    """CustomD8/CustomR8 use two classes from R8's internal utils package.
+    """CustomD8/CustomR8 (ChromeD8/ChromeR8 from 159) use two classes from R8's internal utils package.
     Google's own r8.jar keeps their names; the released jar on Maven is
     minified, so only R8's public API can be used: ProgramResource.fromBytes
     (same arguments as OneShotByteResource.create) and a local flag-file
@@ -173,11 +173,16 @@ def public_api_only(java):
     s = open(java).read()
     s = re.sub(r'^import com\.android\.tools\.r8\.utils\.(FlagFile|OneShotByteResource);\n', '', s, flags=re.M)
     s = s.replace('OneShotByteResource.create(', 'ProgramResource.fromBytes(')
+    # ChromeR8's --disassemble subcommand needs a class that the Maven
+    # release does not have; nothing in the build uses it.
+    s = re.sub(r'^import com\.android\.tools\.r8\.Disassemble;\n', '', s, flags=re.M)
+    s = re.sub(r'Disassemble\.main\(argList\.toArray\(new String\[0\]\)\);\s*return;',
+               'throw new UnsupportedOperationException("--disassemble is not available in this build");', s)
     if 'FlagFile.expandFlagFiles(args, null)' in s:
         s = s.replace('FlagFile.expandFlagFiles(args, null)', 'expandFlagFiles(args)')
         end = s.rstrip().rfind('}')
         s = s[:end].rstrip() + '\n' + EXPAND_FLAG_FILES
-    left = re.findall(r'com\.android\.tools\.r8\.utils\.\w+|FlagFile\.|OneShotByteResource', s)
+    left = re.findall(r'com\.android\.tools\.r8\.utils\.\w+|FlagFile\.|OneShotByteResource|\bDisassemble\.', s)
     if left:
         sys.exit(f'{java}: still uses R8 internals: {sorted(set(left))}')
     with open(java, 'w') as f:
@@ -210,11 +215,21 @@ def swap_r8(src, version=None):
 
     # custom_d8.jar / custom_r8.jar: small wrappers checked into Chromium as
     # jars; build them from their sources against the r8.jar now in place.
-    for name, cls in (('custom_d8', 'CustomD8'), ('custom_r8', 'CustomR8')):
+    # Until 158 CustomD8/CustomR8; from 159 ChromeD8/ChromeR8, and ChromeR8
+    # calls ChromeD8 and build/android/stacktrace's FlushingReTrace. As in
+    # Chromium's jars, each holds only its own classes (-implicit:none).
+    pkg = os.path.join(src, 'third_party/r8/java/src')
+    sourcepath = pkg + ':' + os.path.join(src, 'build/android/stacktrace/java')
+    for name, classes in (('custom_d8', ('CustomD8', 'ChromeD8')), ('custom_r8', ('CustomR8', 'ChromeR8'))):
+        found = [c for c in classes if os.path.exists(os.path.join(pkg, f'org/chromium/build/{c}.java'))]
+        if len(found) != 1:
+            sys.exit(f'r8: expected one of {classes} in {pkg}/org/chromium/build, found {found}')
+        cls = found[0]
         tmp = tempfile.mkdtemp()
-        java = os.path.join(src, f'third_party/r8/java/src/org/chromium/build/{cls}.java')
+        java = os.path.join(pkg, f'org/chromium/build/{cls}.java')
         public_api_only(java)
-        subprocess.run([os.path.join(jdk, 'javac'), '-nowarn', '-cp', r8, '-d', tmp, java], check=True)
+        subprocess.run([os.path.join(jdk, 'javac'), '-nowarn', '-cp', r8, '-sourcepath', sourcepath,
+                        '-implicit:none', '-d', tmp, java], check=True)
         jar_from_dir(tmp, os.path.join(src, f'third_party/r8/{name}.jar'))
         shutil.rmtree(tmp)
         print(f'r8: rebuilt third_party/r8/{name}.jar from {cls}.java', file=sys.stderr)

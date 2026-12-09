@@ -43,4 +43,5 @@ src/third_party/jdk/linux-amd64
 src/third_party/jdk11
 # Not skipped although static analysis is off: chrome/browser/xsurface sets
 # enable_errorprone = true, so the build needs android_build_tools/error_prone,
-# error_prone_javac and nullaway (ninja validations, not in ninja -t inputs).
+# error_prone_javac and nullaway (ninja validations, not in ninja -t inputs);
+# build makes them (fdroid/replaced-deps.txt).

@@ -7,6 +7,7 @@ Usage: java_tools.py <chromium src dir> <cipd-pins.json>
 prebuild does not sync these packages (fdroid/replaced-deps.txt):
 
   error_prone, error_prone_javac, nullaway, manifest_merger, signflinger
+      (nullaway.jar is in the error_prone package from 159 on)
       build/3pp_common/maven.py: a pom.xml with the one artifact and
       `mvn assembly:single` (jar-with-dependencies), from Maven Central or
       Google Maven, at the version cipd-pins.json read from Chromium's jar.
@@ -114,8 +115,20 @@ def sub_once(path, pattern, repl, flags=re.M):
         f.write(new)
 
 
+def nullaway_rel(src):
+    """Where internal_rules.gni reads nullaway.jar: its own CIPD package until
+    158, the error_prone package from 159."""
+    gni = open(os.path.join(src, 'build/config/android/internal_rules.gni')).read()
+    m = re.search(r'^_nullaway_jar =\s*"//' + re.escape(TOOLS) + r'/([^"]+)"', gni, re.M)
+    if not m:
+        sys.exit('internal_rules.gni: _nullaway_jar not found')
+    return m[1]
+
+
 def maven_jar(src, name, tool, work):
     rel, repo = MAVEN_TOOLS[name]
+    if name == 'nullaway':
+        rel = nullaway_rel(src)
     out = os.path.join(src, TOOLS, rel)
     d = os.path.join(work, name)
     os.makedirs(d)

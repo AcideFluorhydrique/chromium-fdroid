@@ -11,6 +11,11 @@ on:
         required: false
         default: ""
         type: string
+      branch:
+        description: "reports/<version>/ 要 commit 到哪個分支（留空 = 預設分支）"
+        required: false
+        default: ""
+        type: string
   # From release.yml: commit the reports to that run's branch.
   workflow_call:
     inputs:

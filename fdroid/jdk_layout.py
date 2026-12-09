@@ -8,9 +8,9 @@ from a stock JDK in two ways the build relies on: bin/java is a wrapper
 running bin/java.chromium with -XX:+PerfDisableSharedMem (crbug.com/1441023),
 and bin/javac-graalvm, a GraalVM native-image of javac, which
 compile_java.py prefers on linux-x64. This makes third_party/jdk/current a
-directory of symlinks into the given JDK (Debian's OpenJDK), adds the same
-java wrapper, and makes compile_java.py run bin/javac, the path it takes on
-every other host.
+directory of symlinks into the given JDK (Debian's OpenJDK) and adds the same
+java wrapper; fdroid/no_native_images.py makes compile_java.py run bin/javac,
+the path it takes on every other host.
 """
 
 import os
@@ -70,27 +70,9 @@ def main():
         sys.exit(f'{jdk} lacks what build/config/android/jdk.gni lists: {" ".join(missing)} '
                  '(Debian: openjdk-NN-jdk, not -headless)')
 
-    # jdk.gni also lists javac-graalvm as an input on linux-x64.
-    gni_path = os.path.join(src, 'build/config/android/jdk.gni')
-    new, n = re.subn(r'\nif \(host_os == "linux" && host_cpu == "x64"\) \{\n'
-                     r'  javac_paths_for_inputs \+= \[ "\$android_jdk_home/bin/javac-graalvm" \]\n\}\n',
-                     '\n', gni)
-    if n != 1:
-        sys.exit(f'{gni_path}: javac-graalvm input not found')
-    with open(gni_path, 'w') as f:
-        f.write(new)
-
-    path = os.path.join(src, 'build/android/gyp/compile_java.py')
-    s = open(path).read()
-    new, n = re.subn(r"(    use_javac_graalvm = \()\n        sys\.platform == 'linux'\n",
-                     r"\1\n        False  # F-Droid build: no GraalVM native-image javac\n        and sys.platform == 'linux'\n",
-                     s)
-    if n != 1:
-        sys.exit(f'{path}: use_javac_graalvm not found')
-    with open(path, 'w') as f:
-        f.write(new)
-    print(f'third_party/jdk/current: {jdk} with bin/java -> java.chromium wrapper; '
-          'compile_java.py uses bin/javac')
+    # javac-graalvm (an input, and what compile_java.py runs on linux-x64):
+    # fdroid/no_native_images.py.
+    print(f'third_party/jdk/current: {jdk} with bin/java -> java.chromium wrapper')
 
 
 if __name__ == '__main__':

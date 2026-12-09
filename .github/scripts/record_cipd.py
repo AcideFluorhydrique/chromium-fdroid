@@ -83,6 +83,20 @@ def cipd_version(src, rel_dir):
     return None
 
 
+# From 159, nullaway.jar is in the error_prone package, whose NULLAWAY_VERSION
+# names its version (the package's own version tag is Error Prone's).
+NULLAWAY_IN_ERROR_PRONE = 'third_party/android_build_tools/error_prone/cipd/NULLAWAY_VERSION'
+
+
+def tool_version(src, name, jar, group, artifact):
+    if name == 'nullaway' and os.path.exists(os.path.join(src, NULLAWAY_IN_ERROR_PRONE)):
+        jar = os.path.join(os.path.dirname(NULLAWAY_IN_ERROR_PRONE), 'nullaway.jar')
+        return (jar_maven_version(os.path.join(src, jar), group, artifact)
+                or open(os.path.join(src, NULLAWAY_IN_ERROR_PRONE)).read().strip())
+    return (jar_maven_version(os.path.join(src, jar), group, artifact)
+            or cipd_version(src, os.path.dirname(jar)))
+
+
 def maven_version(tag):
     """3pp version tags end in a hash of the version_deps (".2be7cec8ac")."""
     return re.sub(r'\.[0-9a-f]{10}$', '', tag)
@@ -115,9 +129,7 @@ def main():
     pins = {
         'r8_version': (re.search(r'R8 (\S+)', r8_out) or [None, None])[1],
         'kotlinc_build': open(bt).read().strip() if os.path.exists(bt) else None,
-        'maven_tools': {name: {'group': g, 'artifact': a,
-                               'version': jar_maven_version(os.path.join(src, jar), g, a)
-                               or cipd_version(src, os.path.dirname(jar))}
+        'maven_tools': {name: {'group': g, 'artifact': a, 'version': tool_version(src, name, jar, g, a)}
                         for name, (jar, g, a) in MAVEN_TOOLS.items()},
         'files': dict(sorted(files.items())),
     }

@@ -251,6 +251,10 @@ maven_libs.placeholder(sys.argv[1], sys.argv[2], "com_google_ar_core", "aar")' \
   echo "== F-Droid variant"
   # shellcheck disable=SC2086
   python3 .github/scripts/gms_variant.py src "$(echo $VARIANT)" > variant.gn
+  # Every Java tool on the JVM: the GraalVM native-images Chromium runs on
+  # linux-x64 are built from the jars build replaces. After gms_variant.py,
+  # whose tools= swaps handle turbine and kotlinc.
+  python3 -I fdroid/no_native_images.py src
 
   echo "== gn gen ($cpu, $PACKAGE_NAME)"
   mkdir -p src/out/Default

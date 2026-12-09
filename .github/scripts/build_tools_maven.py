@@ -219,17 +219,11 @@ def swap_r8(src, version=None):
         shutil.rmtree(tmp)
         print(f'r8: rebuilt third_party/r8/{name}.jar from {cls}.java', file=sys.stderr)
 
-    # The native-image custom_d8 was built from Google's r8.jar: run the jar.
-    sub_once(os.path.join(src, 'build/android/gyp/dex.py'),
-             r"use_custom_d8_binary = \(\n\s+not options\.skip_custom_d8\n\s+and sys\.platform == 'linux'\n"
-             r"\s+and platform\.machine\(\) == 'x86_64'\n\s+\)",
-             'use_custom_d8_binary = False')
-    sub_once(os.path.join(src, 'build/config/android/internal_rules.gni'),
-             r'^\s*_custom_d8_binary_path,\n', '')
-    sub_once(os.path.join(src, 'build/config/android/internal_rules.gni'),
-             r'^_custom_d8_binary_path = .*\n', '')
-    remove(os.path.join(src, 'third_party/r8/cipd/bin/custom_d8'))
-    print('r8: dex.py runs CustomD8 from the jars; removed cipd/bin/custom_d8', file=sys.stderr)
+    # The native-images in cipd/bin (custom_d8 in 158; chrome_d8 and chrome_r8
+    # from 159) were built from Google's r8.jar: dex.py and proguard.py run the
+    # jars instead (fdroid/no_native_images.py).
+    for name in ('custom_d8', 'chrome_d8', 'chrome_r8'):
+        remove(os.path.join(src, f'third_party/r8/cipd/bin/{name}'))
     global_synthetics(src, jdk, r8)
 
 

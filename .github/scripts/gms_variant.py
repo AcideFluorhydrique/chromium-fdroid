@@ -52,7 +52,10 @@ Usage: gms_variant.py <src dir> <spec>
                  nogms (never use Play services even when installed:
                  ExternalAuthUtils reports them missing, location uses
                  Android's LocationManager), nofre (no first-run screens: no
-                 Terms of Service page, metrics reporting stays off).
+                 Terms of Service page, metrics reporting stays off),
+                 credman (passkeys through Android 14+'s Credential Manager,
+                 e.g. a password manager app, without the Play services
+                 version check that otherwise switches it off).
 
   nosysroot      Build the host tools against the build machine's own system
                  instead of Chromium's prebuilt Debian sysroot: prints
@@ -491,6 +494,19 @@ def apply_patches(src, names):
                    '        }\n'
                    '        if (true) return false;\n')
         print('patched FirstRunFlowSequencer: no first-run experience', file=sys.stderr)
+    if 'credman' in names:
+        # On Android 14+ WebAuthn can go through the system Credential
+        # Manager, where passkey providers (password manager apps) answer.
+        # Chromium only does that when Play services is new enough, and with
+        # 'fido' the Play services FIDO2 path always fails. Skip the version
+        # check and send everything CredMan handles to it ("full" mode, what
+        # Chrome uses when a third-party password manager is chosen).
+        path = os.path.join(src, 'components/webauthn/android/java/src/org/chromium/components/webauthn/cred_man/CredManSupportProvider.java')
+        patch_file(path, '        if (notSkippedBecauseInTests() && hasOldGmsVersion()) {\n',
+                   '        if (false && hasOldGmsVersion()) { // F-Droid build: no Play services check.\n')
+        patch_file(path, '                gpmInCredMan || isChrome3pPwmMode\n',
+                   '                true // F-Droid build: only CredMan, Play services FIDO2 is not there.\n')
+        print('patched CredManSupportProvider: Credential Manager without Play services', file=sys.stderr)
     if 'fido' in names:
         patch_fido(os.path.join(src, 'components/webauthn/android/java/src/org/chromium/components/webauthn/Fido2ApiCall.java'))
 

@@ -437,13 +437,27 @@ def apply_patches(src, names):
         print('patched shape_detection: no Vision API', file=sys.stderr)
     if 'castoff' in names:
         path = os.path.join(src, 'components/media_router/browser/android/java/src/org/chromium/components/media_router/BrowserMediaRouter.java')
-        patch_file(path, 'public void addProviders(MediaRouteManager manager) {\n',
-                   'public void addProviders(MediaRouteManager manager) {\n'
-                   '                    if (true) return; // F-Droid build: no Cast.\n')
+        if 'public void addProviders(MediaRouteManager manager) {\n' in open(path).read():
+            # Until 158: a MediaRouteProvider.Factory adds them.
+            patch_file(path, 'public void addProviders(MediaRouteManager manager) {\n',
+                       'public void addProviders(MediaRouteManager manager) {\n'
+                       '                    if (true) return; // F-Droid build: no Cast.\n')
+        else:
+            # From 159: create() adds them itself.
+            patch_file(path, '        BrowserMediaRouter router = new BrowserMediaRouter(nativeMediaRouterAndroidBridge);\n',
+                       '        BrowserMediaRouter router = new BrowserMediaRouter(nativeMediaRouterAndroidBridge);\n'
+                       '        if (true) return router; // F-Droid build: no Cast.\n')
         print('patched BrowserMediaRouter: no Cast route providers', file=sys.stderr)
     if 'status' in names:
         path = os.path.join(src, 'chrome/browser/password_manager/android/java/src/org/chromium/chrome/browser/password_manager/PasswordManagerAndroidBackendUtil.java')
-        patch_file(path, '((ApiException) exception).getStatus().getConnectionResult();', 'null;')
+        # 158: ((ApiException) exception).getStatus()..., 159: apiException.getStatus()...
+        s = open(path).read()
+        new, n = re.subn(r'(\(\(ApiException\) exception\)|apiException)\.getStatus\(\)\.getConnectionResult\(\);',
+                         'null;', s)
+        if n != 1:
+            sys.exit(f'{path}: expected 1 getStatus().getConnectionResult(), found {n}')
+        with open(path, 'w') as f:
+            f.write(new)
         print('patched PasswordManagerAndroidBackendUtil: no getConnectionResult()', file=sys.stderr)
     if 'nogms' in names:
         # Never use Google Play services, even when the device has them (the

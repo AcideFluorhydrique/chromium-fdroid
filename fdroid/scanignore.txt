@@ -16,6 +16,12 @@ components/language/content/browser/ulp_language_code_locator/geolanguage-data_r
 # compiler (see the comments in the file).
 package.json
 
+# Reader mode's page classifiers: serialized protobuf models of a few KB,
+# packed into components_resources.pak by grit (in 158 they were in
+# components/dom_distiller).
+components/web_distiller/core/data/distillable_page_model_new.bin
+components/web_distiller/core/data/long_page_model.bin
+
 # 32x32 dither matrix included with include_bytes! in the jxl crate, as
 # published on crates.io (https://github.com/libjxl/jxl-rs).
 third_party/rust/chromium_crates_io/vendor/jxl-v*/src/util/dither_32x32.bin

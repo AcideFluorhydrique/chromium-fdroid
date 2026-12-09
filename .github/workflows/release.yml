@@ -16,6 +16,8 @@ name: New Chromium version
 # The schedule only runs on the default branch. A push that changes this file
 # on a test/ branch runs it there with publish off: everything up to the tag,
 # without pushing it (workflow_dispatch needs the file on the default branch).
+# A test run on a branch that already has reports/<version>/ skips the sync
+# and scan jobs and goes straight to the toolchain and the build.
 
 on:
   schedule:

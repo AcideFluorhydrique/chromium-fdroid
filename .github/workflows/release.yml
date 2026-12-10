@@ -53,7 +53,9 @@ permissions:
 
 concurrency:
   group: release
-  cancel-in-progress: false
+  # A scheduled run waits for the one before it; a newer test push replaces
+  # the test run that is still going (it tests an older commit).
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 env:
   CPU: arm64

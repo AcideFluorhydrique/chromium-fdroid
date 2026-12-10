@@ -125,13 +125,15 @@ def main():
             "        '--host-cc=' + os.environ['HOST_CC'],\n"
             "        '--host-cxx=' + os.environ['HOST_CXX'],\n",
         )
-        # Chromium only needs cc_bindings_from_rs; rs_bindings_from_cc also
-        # needs Abseil and nothing in Chromium uses it yet.
-        patch(
-            os.path.join(src, 'tools/rust/build_crubit.py'),
-            'ENABLE_BUILDING_RS_BINDINGS_FROM_CC = True\n',
-            'ENABLE_BUILDING_RS_BINDINGS_FROM_CC = False\n',
-        )
+        # Until 159 Chromium only needs cc_bindings_from_rs; rs_bindings_from_cc
+        # also needs Abseil and nothing in Chromium uses it. From 160 there is
+        # no switch: build_crubit.py builds both (Abseil from source, as
+        # upstream), and build/rust/rust_api_from_cpp.gni uses
+        # rs_bindings_from_cc.
+        crubit = os.path.join(src, 'tools/rust/build_crubit.py')
+        if 'ENABLE_BUILDING_RS_BINDINGS_FROM_CC' in open(crubit).read():
+            patch(crubit, 'ENABLE_BUILDING_RS_BINDINGS_FROM_CC = True\n',
+                  'ENABLE_BUILDING_RS_BINDINGS_FROM_CC = False\n')
         # With OWN_NCURSESW_DIR set (e.g. to Debian's libncurses-dev, see
         # toolchain_debian.sh), use it instead of the CIPD static build.
         patch(

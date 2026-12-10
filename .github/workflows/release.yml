@@ -14,8 +14,9 @@ name: New Chromium version
 # (a scanignore entry, a patch that no longer applies, another NDK, a Play
 # Core method Chromium starts to use that fdroid/stubs does not have yet).
 #
-# The schedule only runs on the default branch. A push that changes this file
-# on a test/ branch runs it there with publish off: everything up to the tag,
+# The schedule only runs on the default branch. A push to a test/ branch that
+# changes .github/ or fdroid/ runs it there with publish off: everything up to
+# the tag,
 # without pushing it (workflow_dispatch needs the file on the default branch).
 # A test run on a branch that already has reports/<version>/ skips the sync
 # and scan jobs and goes straight to the toolchain and the build.
@@ -27,7 +28,7 @@ on:
     - cron: "41 7 * * *"
   push:
     branches: ["test/**"]
-    paths: [".github/workflows/release.yml"]
+    paths: [".github/**", "fdroid/**"]
   workflow_dispatch:
     inputs:
       version:

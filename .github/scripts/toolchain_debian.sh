@@ -34,7 +34,7 @@ git config --global --add safe.directory '*'
 clang --version | head -1
 gcc --version | head -1
 
-# libxml2 and zstd sources from upstream for clang's build.py (set as
+# libxml2, zstd (and from 160 mimalloc) sources from upstream for clang's build.py (set as
 # OWN_TOOLS_URL, which patch_toolchain_scripts.py makes build.py use). The
 # Rust part runs build.py too (for Rust's LLVM): in fdroid/build.sh it does
 # so in the tree the clang part patched, so both parts set it.
@@ -61,7 +61,16 @@ upstream_tools() {
   fi
   [ -s "$up/$zst.tar.gz" ] ||
     curl -fsSL --retry 3 "https://github.com/facebook/zstd/releases/download/v${zst#zstd-}/$zst.tar.gz" -o "$up/$zst.tar.gz"
-  for f in "$xml.tar.gz" "$zst.tar.gz"; do
+  files="$xml.tar.gz $zst.tar.gz"
+  # From 160 clang and lld link mimalloc. Google's copy is GitHub's archive
+  # of the tag (see BuildMimalloc in build.py).
+  mim=$(grep -oP "^MIMALLOC_VERSION = '\K[^']+" src/tools/clang/scripts/build.py || true)
+  if [ -n "$mim" ]; then
+    [ -s "$up/$mim.tar.gz" ] ||
+      curl -fsSL --retry 3 "https://github.com/microsoft/mimalloc/archive/refs/tags/v${mim#mimalloc-}.tar.gz" -o "$up/$mim.tar.gz"
+    files="$files $mim.tar.gz"
+  fi
+  for f in $files; do
     g=$(curl -fsSL "https://commondatastorage.googleapis.com/chromium-browser-clang/tools/$f" | sha256sum | cut -c1-64)
     u=$(sha256sum "$up/$f" | cut -c1-64)
     echo "$f upstream $u, Google's copy $g: $([ "$u" = "$g" ] && echo identical || echo "different (libxml2: repacked, compare the files)")"

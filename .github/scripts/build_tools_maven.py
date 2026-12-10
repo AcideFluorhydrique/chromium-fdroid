@@ -217,9 +217,13 @@ def swap_r8(src, version=None):
     # jars; build them from their sources against the r8.jar now in place.
     # Until 158 CustomD8/CustomR8; from 159 ChromeD8/ChromeR8, and ChromeR8
     # calls ChromeD8 and build/android/stacktrace's FlushingReTrace. As in
-    # Chromium's jars, each holds only its own classes (-implicit:none).
+    # Chromium's jars, each holds only its own classes (-implicit:none),
+    # except that from 160 custom_d8.jar also holds build/android's
+    # StoredZipWriter (third_party/r8/BUILD.gn: dist_jar("custom_d8")).
     pkg = os.path.join(src, 'third_party/r8/java/src')
-    sourcepath = pkg + ':' + os.path.join(src, 'build/android/stacktrace/java')
+    build_java = os.path.join(src, 'build/android/java/src')
+    sourcepath = ':'.join((pkg, os.path.join(src, 'build/android/stacktrace/java'), build_java))
+    stored_zip_writer = os.path.join(build_java, 'org/chromium/build/StoredZipWriter.java')
     for name, classes in (('custom_d8', ('CustomD8', 'ChromeD8')), ('custom_r8', ('CustomR8', 'ChromeR8'))):
         found = [c for c in classes if os.path.exists(os.path.join(pkg, f'org/chromium/build/{c}.java'))]
         if len(found) != 1:
@@ -228,11 +232,15 @@ def swap_r8(src, version=None):
         tmp = tempfile.mkdtemp()
         java = os.path.join(pkg, f'org/chromium/build/{cls}.java')
         public_api_only(java)
+        javas = [java]
+        if name == 'custom_d8' and os.path.exists(stored_zip_writer):
+            javas.append(stored_zip_writer)
         subprocess.run([os.path.join(jdk, 'javac'), '-nowarn', '-cp', r8, '-sourcepath', sourcepath,
-                        '-implicit:none', '-d', tmp, java], check=True)
+                        '-implicit:none', '-d', tmp] + javas, check=True)
         jar_from_dir(tmp, os.path.join(src, f'third_party/r8/{name}.jar'))
         shutil.rmtree(tmp)
-        print(f'r8: rebuilt third_party/r8/{name}.jar from {cls}.java', file=sys.stderr)
+        print(f'r8: rebuilt third_party/r8/{name}.jar from '
+              f'{", ".join(os.path.basename(j) for j in javas)}', file=sys.stderr)
 
     # The native-images in cipd/bin (custom_d8 in 158; chrome_d8 and chrome_r8
     # from 159) were built from Google's r8.jar: dex.py and proguard.py run the

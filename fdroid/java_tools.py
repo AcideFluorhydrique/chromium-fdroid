@@ -10,7 +10,9 @@ prebuild does not sync these packages (fdroid/replaced-deps.txt):
       (nullaway.jar is in the error_prone package from 159 on)
       build/3pp_common/maven.py: a pom.xml with the one artifact and
       `mvn assembly:single` (jar-with-dependencies), from Maven Central or
-      Google Maven, at the version cipd-pins.json read from Chromium's jar.
+      Google Maven, at the version cipd-pins.json read from Chromium's jar
+      (when that is a Maven snapshot, as NullAway in 160, the newest release
+      at or below it: NullAway only runs with Error Prone, which is off).
       nullaway without the com/google classes error_prone has (its 3pp.py),
       signflinger plus Chromium's ZipBuilder.java (its 3pp.py). The GraalVM
       native image of signflinger is not built: zipbuilder.py uses the jar,
@@ -126,6 +128,24 @@ def nullaway_rel(src):
     if not m:
         sys.exit('internal_rules.gni: _nullaway_jar not found')
     return m[1]
+
+
+def released_version(group, artifact, version, repo):
+    """A Maven snapshot (0.14.5-20261130.064805-12, as Chromium 160 pins for
+    NullAway) is a nightly that is neither on Maven Central nor fixed: take the
+    newest release at or below its base version instead."""
+    m = re.fullmatch(r'(\d+(?:\.\d+)*)-\d{8}\.\d{6}-\d+', version)
+    if not m:
+        return version
+    key = lambda v: tuple(int(x) for x in v.split('.'))
+    meta = fetch(f"{repo}/{group.replace('.', '/')}/{artifact}/maven-metadata.xml").decode()
+    releases = [v for v in re.findall(r'<version>([^<]+)</version>', meta)
+                if re.fullmatch(r'\d+(?:\.\d+)*', v) and key(v) <= key(m[1])]
+    if not releases:
+        sys.exit(f'java_tools: {group}:{artifact}:{version} is a snapshot and no release <= {m[1]}')
+    pick = max(releases, key=key)
+    print(f'java_tools: {group}:{artifact}:{version} is a snapshot; using the release {pick}')
+    return pick
 
 
 def maven_jar(src, name, tool, work):
@@ -254,6 +274,8 @@ def main():
             sys.exit(f'java_tools: no {name} version in {pins_path} (run sync-trim.yml)')
         # CIPD's 3pp tags end in a hash of the version_deps (".2be7cec8ac").
         tool['version'] = re.sub(r'\.[0-9a-f]{10}$', '', tool['version'])
+        tool['version'] = released_version(tool['group'], tool['artifact'], tool['version'],
+                                           MAVEN_TOOLS[name][1])
         maven_jar(src, name, tool, work)
     signflinger_jar_only(src)
     ijar(src, work)

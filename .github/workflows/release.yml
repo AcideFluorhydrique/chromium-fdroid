@@ -19,6 +19,8 @@ name: New Chromium version
 # without pushing it (workflow_dispatch needs the file on the default branch).
 # A test run on a branch that already has reports/<version>/ skips the sync
 # and scan jobs and goes straight to the toolchain and the build.
+# Like the schedule, a test run takes the Android Stable of the moment: when
+# Stable moves on between two test runs, the second one builds the new version.
 
 on:
   schedule:

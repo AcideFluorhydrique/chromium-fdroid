@@ -11,7 +11,8 @@ name: New Chromium version
 #      UpdateCheckMode: Tags reads that file at the tag, and checkupdates adds
 #      the new build.
 # If a step fails, an issue says which one: a new version can need a person
-# (a scanignore entry, a patch that no longer applies, another NDK).
+# (a scanignore entry, a patch that no longer applies, another NDK, a Play
+# Core method Chromium starts to use that fdroid/stubs does not have yet).
 #
 # The schedule only runs on the default branch. A push that changes this file
 # on a test/ branch runs it there with publish off: everything up to the tag,

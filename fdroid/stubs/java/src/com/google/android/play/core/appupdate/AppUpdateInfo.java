@@ -27,4 +27,9 @@ public class AppUpdateInfo {
     public int availableVersionCode() {
         return 0;
     }
+
+    // Days since the update became available; null when unknown (Chromium 159+).
+    public Integer clientVersionStalenessDays() {
+        return null;
+    }
 }

@@ -17,6 +17,8 @@ host:
                           each test for a linux-x64 host
                           (sys.platform == 'linux' and
                           platform.machine() == 'x86_64') becomes False;
+  third_party/jdk/javap.sh (160+)
+                          runs the JDK's javap, not jdk-tools-graalvm;
   build/config/android/*.gni
                           use_native_image_inputs = false, which lists the
                           jars and the JDK as inputs, and the variables that
@@ -86,6 +88,27 @@ def python_files(src):
     return sorted(p for p in paths if not p.endswith('_test.py') and '/test/' not in p)
 
 
+JAVAP_SH = 'third_party/jdk/javap.sh'
+JAVAP_GRAALVM = '"Linux x86_64") exec "$jdk_home/bin/jdk-tools-graalvm" javap "$@" ;;'
+JAVAP_JVM = '"Linux x86_64") exec "$jdk_home/bin/javap" "$@" ;;  # F-Droid build: no GraalVM native-images'
+
+
+def javap_sh(src):
+    """third_party/jdk/javap.sh (160+), which jni_zero runs on android.jar:
+    the JDK's javap on linux-x64 too. Returns what it did, or None."""
+    path = os.path.join(src, JAVAP_SH)
+    if not os.path.exists(path):
+        return None
+    s = open(path).read()
+    if JAVAP_JVM in s:
+        return None
+    if s.count(JAVAP_GRAALVM) != 1:
+        sys.exit(f'{path}: the linux-x64 line is not as expected: has it changed?')
+    with open(path, 'w') as f:
+        f.write(s.replace(JAVAP_GRAALVM, JAVAP_JVM))
+    return JAVAP_SH
+
+
 def bytecode_rewriter(src):
     """build/android/bytecode/cipd/bytecode_rewriter.jar (160+), as 3pp.py
     builds it. Returns what it did, or None before 160."""
@@ -131,9 +154,9 @@ def bytecode_rewriter(src):
 def main():
     src = sys.argv[1]
     changed = []
-    built = bytecode_rewriter(src)
-    if built:
-        changed.append(built)
+    for done in (bytecode_rewriter(src), javap_sh(src)):
+        if done:
+            changed.append(done)
     for path in python_files(src):
         s = open(path).read()
         new, n = LINUX_X64.subn('False', s)
@@ -162,6 +185,14 @@ def main():
             left.append(os.path.relpath(path, src))
     if left:
         sys.exit('a linux-x64 test this does not recognize is left in: ' + ' '.join(sorted(left)))
+    # Shell wrappers that name a native-image (javap.sh was one in 160).
+    left = []
+    for path in sorted(glob.glob(os.path.join(src, 'build/**/*.sh'), recursive=True)
+                       + glob.glob(os.path.join(src, 'third_party/jdk/*.sh'))):
+        if '/3pp/' not in path and re.search(r'graalvm(?!.*F-Droid build)', open(path).read()):
+            left.append(os.path.relpath(path, src))
+    if left:
+        sys.exit('a shell script that runs a GraalVM native-image is left: ' + ' '.join(left))
     if not changed:
         sys.exit('no native-image use found: has Chromium changed how it picks them?')
     print('no_native_images: ' + ', '.join(changed))

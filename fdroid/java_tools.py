@@ -43,6 +43,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -107,8 +109,17 @@ def run(cmd, **kw):
 
 
 def fetch(url):
-    with urllib.request.urlopen(url, timeout=300) as r:
-        return r.read()
+    # googlesource.com and Maven answer 5xx now and then: retry those.
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(url, timeout=300) as r:
+                return r.read()
+        except (urllib.error.URLError, TimeoutError) as e:
+            code = getattr(e, 'code', None)
+            if attempt == 4 or (code is not None and code < 500):
+                raise
+            print(f'retry {url}: {e}', flush=True)
+            time.sleep(30 * (attempt + 1))
 
 
 def sub_once(path, pattern, repl, flags=re.M):

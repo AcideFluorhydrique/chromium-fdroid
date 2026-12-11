@@ -519,6 +519,45 @@ ANDROIDX_CONSTANTS = [
      '"androidx.browser.customtabs.extra.CONTEXT_PAGE_TITLE"'),
 ]
 
+# APIs Chromium uses from androidx snapshots that the release in place lacks:
+# (library dir, class in its jar, name the class must have, file, old, new).
+# Applied only when the release's class lacks that name, so a release that
+# has the API turns the patch off.
+ANDROIDX_API = [
+    # 160: the digital-credentials UI warning hint (credentials 1.7.0-SNAPSHOT;
+    # 1.7.0-alpha03 lacks it). The option goes to Play services'
+    # identitycredentials client, which 'nogms' never lets Chromium reach.
+    ('androidx_credentials_credentials', 'androidx/credentials/GetDigitalCredentialOption.class',
+     b'UI_WARNING_LEVEL_HINT',
+     'chrome/browser/webid/android/java/src/org/chromium/chrome/browser/webid/DigitalCredentialsPresentationDelegate.java',
+     '        int uiWarningLevelHint =\n'
+     '                warningLevel == DigitalIdentityUiWarningLevel.HINT_NO_ISSUES\n'
+     '                        ? GetDigitalCredentialOption.UI_WARNING_LEVEL_HINT_NO_ISSUES\n'
+     '                        : GetDigitalCredentialOption.UI_WARNING_LEVEL_HINT_CAUTION;\n'
+     '        GetDigitalCredentialOption option =\n'
+     '                new GetDigitalCredentialOption(request, uiWarningLevelHint);\n',
+     '        // F-Droid build: the androidx.credentials release has no UI warning hint.\n'
+     '        GetDigitalCredentialOption option = new GetDigitalCredentialOption(request);\n'),
+]
+
+
+def class_has(lib_dir, cls, name):
+    """Whether class cls in the .aar/.jar in lib_dir mentions name."""
+    import io
+    import zipfile
+    for f in sorted(os.listdir(lib_dir)):
+        if f.endswith('.aar'):
+            with zipfile.ZipFile(os.path.join(lib_dir, f)) as aar:
+                jar = zipfile.ZipFile(io.BytesIO(aar.read('classes.jar')))
+        elif f.endswith('.jar'):
+            jar = zipfile.ZipFile(os.path.join(lib_dir, f))
+        else:
+            continue
+        with jar:
+            if cls in jar.namelist():
+                return name in jar.read(cls)
+    sys.exit(f'{lib_dir}: {cls} not found')
+
 
 def patch_sliding_pane(src):
     """Two-column Settings with slidingpanelayout 1.2.0 instead of the 1.3 snapshot.
@@ -601,6 +640,18 @@ def androidx_releases(src, keep=()):
             with open(path, 'w') as f:
                 f.write(text.replace(old, new))
             print(f'androidx: {os.path.basename(path)}: {old} -> {new}', file=sys.stderr)
+    for lib, cls, name, path, old, new in ANDROIDX_API:
+        path = os.path.join(src, path)
+        lib_dir = os.path.join(src, 'third_party/androidx/cipd/libs', lib)
+        if not os.path.exists(path) or old not in open(path).read():
+            continue
+        if class_has(lib_dir, cls, name):
+            print(f'androidx: {os.path.basename(path)}: the release has {name.decode()}, not patched',
+                  file=sys.stderr)
+            continue
+        patch_file(path, old, new)
+        print(f'androidx: {os.path.basename(path)}: without {name.decode()} (not in the release)',
+              file=sys.stderr)
     if any(x.startswith('androidx.slidingpanelayout:slidingpanelayout ') for x in done):
         patch_sliding_pane(src)
     print(f'androidx: {len(done)} snapshots replaced with releases, {len(missing)} not on Google Maven',

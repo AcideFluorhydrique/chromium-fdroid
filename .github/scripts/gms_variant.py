@@ -55,7 +55,10 @@ Usage: gms_variant.py <src dir> <spec>
                  Terms of Service page, metrics reporting stays off),
                  credman (passkeys through Android 14+'s Credential Manager,
                  e.g. a password manager app, without the Play services
-                 version check that otherwise switches it off).
+                 version check that otherwise switches it off), langs (the
+                 in-app language setting: Chromium asks Play Core to install a
+                 language split, which the Play Core stub refuses; this APK has
+                 every language already).
 
   nosysroot      Build the host tools against the build machine's own system
                  instead of Chromium's prebuilt Debian sysroot: prints
@@ -507,6 +510,26 @@ def apply_patches(src, names):
         patch_file(path, '                gpmInCredMan || isChrome3pPwmMode\n',
                    '                true // F-Droid build: only CredMan, Play services FIDO2 is not there.\n')
         print('patched CredManSupportProvider: Credential Manager without Play services', file=sys.stderr)
+    if 'langs' in names:
+        # Settings > Languages > Chromium's language installs the language's
+        # split through Play Core first, also in an APK that has every
+        # language, and only switches when that succeeds. With the Play Core
+        # stub it always fails ("This language couldn't be downloaded").
+        # Treat every language as installed.
+        path = os.path.join(src, 'chrome/browser/language/android/java/src/org/chromium/chrome/browser/language/LanguageSplitInstaller.java')
+        patch_file(path,
+                   '    public boolean isLanguageSplitInstalled(String languageName) {\n',
+                   '    public boolean isLanguageSplitInstalled(String languageName) {\n'
+                   '        if (true) return true; // F-Droid build: the APK has every language.\n')
+        patch_file(path,
+                   '    public void installLanguage(String languageName, InstallListener listener) {\n',
+                   '    public void installLanguage(String languageName, InstallListener listener) {\n'
+                   '        // F-Droid build: the APK has every language, no Play Core to install splits.\n'
+                   '        if (true) {\n'
+                   '            listener.onComplete(true);\n'
+                   '            return;\n'
+                   '        }\n')
+        print('patched LanguageSplitInstaller: every language is in the APK', file=sys.stderr)
     if 'fido' in names:
         patch_fido(os.path.join(src, 'components/webauthn/android/java/src/org/chromium/components/webauthn/Fido2ApiCall.java'))
 

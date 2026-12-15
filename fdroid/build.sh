@@ -256,6 +256,9 @@ maven_libs.placeholder(sys.argv[1], sys.argv[2], "com_google_ar_core", "aar")' \
   # whose tools= swaps handle turbine and kotlinc.
   python3 -I fdroid/no_native_images.py src
 
+  # enable_java_asserts: Chromium turns Java asserts on in every build that is
+  # not is_official_build, so a failed assert crashes the app (seen on the
+  # new tab page). Release builds of Chrome have them off.
   echo "== gn gen ($cpu, $PACKAGE_NAME)"
   mkdir -p src/out/Default
   cat > src/out/Default/args.gn <<ARGS
@@ -271,6 +274,7 @@ android_static_analysis = "off"
 use_siso = false
 use_mold = false
 dcheck_always_on = false
+enable_java_asserts = false
 chrome_public_manifest_package = "$PACKAGE_NAME"
 debuggable_apks = false
 use_dummy_lastchange = false

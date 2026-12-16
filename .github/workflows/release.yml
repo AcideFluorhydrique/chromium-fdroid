@@ -85,7 +85,16 @@ jobs:
         run: |
           v="$INPUT_VERSION"
           if [ -z "$v" ]; then
-            v=$(curl -fsSL --retry 5 "https://chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Android&num=1" | jq -r '.[0].version')
+            # The newest version, not the newest release: Google sometimes
+            # ships an update of an older milestone after a newer one (159.0.8154.81
+            # came out after 160.0.8195.35).
+            v=$(curl -fsSL --retry 5 "https://chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Android&num=20" | jq -r '.[].version' | sort -V | tail -1)
+            # Never go back below a version that is tagged already.
+            last=$(git ls-remote --tags --refs origin 'refs/tags/v*' | grep -oP 'refs/tags/v\K[0-9.]+$' | sort -V | tail -1 || true)
+            if [ -n "$last" ] && [ "$(printf '%s\n%s\n' "$last" "$v" | sort -V | tail -1)" != "$v" ]; then
+              echo "Android Stable $v is older than the tagged v$last"
+              v=$last
+            fi
           fi
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad version: '$v'"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"

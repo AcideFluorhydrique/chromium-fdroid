@@ -1,2 +1,2 @@
-versionName=160.0.8195.35
-versionCode=819503504
+versionName=160.0.8195.60
+versionCode=819506004
